@@ -38,7 +38,7 @@
     r4: [[1, 2, 3, 5], [1, 2, 3, 5], [1, 2, 4, 5], [1, 2, 4, 5]], l4: [[5, 3, 2, 1], [5, 4, 2, 1], [5, 4, 2, 1], [5, 3, 2, 1]] };
 
   /* ---------- Daten ---------- */
-  const DEF = { qs: ['maj', 'min'], invs: [0, 1, 2], roots: 'alle', hand: 'r', neu: 2, len: 5 };
+  const DEF = { qs: ['maj', 'min'], invs: [0, 1, 2], roots: 'alle', hand: 'r', neu: 2, len: 5, pick: [], pq: 'maj', pinvs: [0], dauer: 'mittel' };
   const D = () => { const d = GED.D.trainer || (GED.D.trainer = {}); d.items = d.items || {}; d.best = d.best || {}; d.sel = d.sel || {}; for (const k in DEF) if (d.sel[k] === undefined) d.sel[k] = Array.isArray(DEF[k]) ? DEF[k].slice() : DEF[k]; return d; }; // dasselbe Objekt behalten (Auswahl-Klicks!)
   const dn = n => GED.D.settings.deNames ? TH.deName(n) : n;
 
@@ -149,7 +149,7 @@
   function stage(host, title) {
     TR.stop(); const tok = Math.random();
     host.innerHTML = `<div class="trs"><div class="trtop"><b>${esc(title)}</b><span class="trprog"></span><button data-a="end">⏹ Beenden</button></div>
-      <div class="trbody"><div class="trname"></div><div class="trinv"></div><div class="trinfo"></div><div class="trhelp"></div><div class="trmsg"></div></div>
+      <div class="trset"></div><div class="trbody"><div class="trname"></div><div class="trinv"></div><div class="trinfo"></div><div class="trhelp"></div><div class="trmsg"></div></div>
       <div class="row trbtn"><button data-a="help">💡 Hilfe</button><button data-a="hear">▶ Anhören</button><button data-a="skip">Überspringen</button><button class="primary" data-a="go" style="display:none">Weiter →</button></div></div>`;
     A = { tok, el: host.firstChild }; if (TR.host) TR.host.classList.add('trrun'); scrollTo({ top: 0 });
     const b = a => $q(A.el, `[data-a=${a}]`);
@@ -185,12 +185,14 @@
     PIANO.setLights(Object.fromEntries(v.map(p => [p, 'on']))); KB.setLabels(Object.fromEntries(v.map((p, i) => [p, it.notes[i] + (fg[i] ? ' ' + fg[i] : '')])));
     const k = v.length * 0.28 + 0.3; // vorspielen (gebrochen, dann zusammen) – du darfst sofort mitspielen
     PIANO.play({ notes: v.map((p, i) => ({ p, t: i * 0.28, e: k - 0.05, v: 70 })).concat(v.map(p => ({ p, t: k, e: k + 1.4, v: 70 }))) }, { lights: false }).catch(() => {});
-    set('.trmsg', fmt('① Mit Licht nachspielen'));
-    await waitPlay(it, { light: 2, labels: true, hand });
-    set('.trmsg', fmt('✓ ② Jetzt **ohne Licht**'));
-    await sleep(350, my);
+    let lvl = 2, streak = 0, r2 = null, n = 0;
+    while (streak < 2 && n < 10) { n++;
+      set('.trmsg', fmt(`🔂 ${n}. Mal · ${['ohne Licht', 'nur der unterste Ton blinkt', 'mit Licht'][lvl]}`));
+      const r = await waitPlay(it, { light: lvl, labels: lvl === 2, hand }); r2 = r;
+      const clean = r.ok && !r.help && !r.errors && !r.skipped;
+      if (clean) { if (lvl) lvl--; else streak++; } else { streak = 0; lvl = Math.min(2, lvl + 1); }
+      set('.trmsg', fmt(clean ? '✓' : 'Gleich nochmal – mit mehr Licht.'), clean ? 'ok' : 'info'); await sleep(clean ? 300 : 800, my); }
     set('.trinfo', '');
-    const r2 = await waitPlay(it, { light: 0, hand });
     const d = D(), s = d.items[it.key] || (d.items[it.key] = { seen: 0, ok: 0, bad: 0, box: 0, due: 0, ms: null, first: Date.now() });
     s.seen++; s.last = Date.now(); s.box = 1; s.due = Date.now() + INT[1]; if (r2.ok && !r2.help) s.ok++; else s.bad++; GED.save();
     return r2;
@@ -261,6 +263,77 @@
     } catch (e) { if (!(e instanceof Stop)) console.error(e); }
   };
 
+
+  /* ---------- Gezielt üben: einüben (mehrmals hintereinander, Licht geht nach und nach aus) → abwechseln ----------
+   * Höchstens 3 Akkorde gleichzeitig im Spiel. Ein neuer kommt erst dazu, wenn alle im Spiel 3× hintereinander
+   * ohne Licht sauber saßen. Wer sitzt, macht Platz und kommt ab und zu als Wiederholung zurück. */
+  const DAUER = { kurz: { n: 20, txt: 'kurz', min: '≈ 3 Min.' }, mittel: { n: 40, txt: 'mittel', min: '≈ 6 Min.' }, lang: { n: 70, txt: 'lang', min: '≈ 10 Min.' } };
+  const LVTXT = ['ohne Licht', 'nur der unterste Ton blinkt', 'mit Licht'];
+  const ZIEL = 3, MAXSET = 3;
+  function explainHtml(it, hand) {
+    const t = TY[it.q], v = voicing(it, hand), ivs = []; for (let i = 1; i < v.length; i++) ivs.push(v[i] - v[i - 1]);
+    const rp = item(it.r, it.q, 0), fg = fingers(it, hand), hints = it.notes.map(noteHint).filter(Boolean);
+    let txt = `Bauplan vom Grundton aus: ${t.bau} – klingt ${t.bild}. In Grundstellung: **${rp.notes.join(' – ')}**.`;
+    if (it.inv) txt += `<br>**${INVN[it.inv]}**: leg ${it.inv === 1 ? 'den untersten Ton' : `die untersten ${it.inv} Töne`} (${rp.notes.slice(0, it.inv).join(', ')}) eine Oktave höher – jetzt liegt die **${it.roles[0]} ${it.notes[0]}** unten.`;
+    txt += `<br>Abstände von unten: ${ivs.map(x => `${x} (${IVN[x] || x + ' Halbtöne'})`).join(' + ')}.`; if (hints.length) txt += `<br>${hints.join(' · ')}`;
+    return fmt(`**${it.notes.join(' – ')}**` + (fg.length ? ` · Finger ${fg.join('-')}` : '')) + `<details class="trmore"><summary>Wie ist der Akkord gebaut?</summary><div>${fmt(txt)}</div></details>`;
+  }
+  const shortName = it => it.name + (it.inv ? ` <small>${it.inv}.U</small>` : '');
+  TR.ueben = async (host, given) => {
+    const sel = D().sel, hand = sel.hand, dauer = DAUER[sel.dauer] || DAUER.mittel;
+    const invs = sel.pinvs.slice().sort(), items = given ? given.slice() : [];
+    if (!given) invs.forEach(inv => sel.pick.forEach(k => { const [r, q] = k.split('|'); if (inv < TH.Q[q].s.length) items.push(item(+r, q, inv)); }));
+    if (!items.length) { E.toast('Wähl zuerst oben die Akkorde aus, die du üben willst (z. B. C und D).'); return; }
+    const S = items.map(it => { const s = stat(it), known = s && s.box >= 2; return { it, lvl: known ? 0 : 2, streak: 0, n: 0, ok: 0, bad: 0, state: 'wartet', known, first: !s }; });
+    const queue = S.slice(), active = [], resting = [];
+    let plays = 0, last = null, block = null, force = null, blockN = 0;
+    const my = stage(host, given ? '🌱 Neue Akkorde üben' : '📚 Gezielt üben');
+    const dots = s => s.state === 'sitzt' ? '✓' : '●'.repeat(Math.min(s.streak, ZIEL)) + '○'.repeat(Math.max(0, ZIEL - s.streak));
+    const showSet = cur => set('.trset', S.map(s => `<span class="trchip ${s.state}${s === cur ? ' cur' : ''}">${shortName(s.it)} <i>${s.state === 'wartet' ? '' : dots(s)}</i></span>`).join(''));
+    const introduce = () => { const s = queue.shift(); s.state = 'aktiv'; active.forEach(x => x.streak = Math.min(x.streak, 1)); active.push(s); if (!s.known) { block = s; blockN = 0; } return s; };
+    try {
+      introduce(); if (!block && queue.length && active.length < 2) introduce(); // Bekannte: gleich zu zweit abwechseln
+      while (plays < dauer.n) {
+        let cur;
+        if (block) cur = block;
+        else if (force) { cur = force; force = null; }
+        else if (resting.length && plays % 5 === 4) { cur = resting[Math.floor(Math.random() * resting.length)]; } // ab und zu Wiederholung
+        else { const cand = active.filter(x => x !== last || active.length === 1).sort((a, b) => a.streak - b.streak);
+          cur = Math.random() < 0.65 ? cand[0] : cand[Math.floor(Math.random() * cand.length)]; }
+        if (!cur) break;
+        const mode = block ? `🔂 Einüben – ${blockN + 1}. Mal` : resting.includes(cur) ? '🔁 Wiederholung' : active.length > 1 ? '🔀 Abwechseln' : '🔂 Nochmal';
+        showTask(cur.it, cur.first && cur.n === 0 ? explainHtml(cur.it, hand) : (cur.lvl ? fmt(`**${cur.it.notes.join(' – ')}**`) : ''));
+        set('.trname', esc(cur.it.name) + `<small> ${esc(TY[cur.it.q].name)}</small>`); set('.trinv', esc(cur.it.invTxt));
+        set('.trmsg', fmt(`${mode} · ${LVTXT[cur.lvl]}`)); set('.trprog', `${plays + 1} / ${dauer.n}`); showSet(cur);
+        if (cur.first && cur.n === 0) hearIt(voicing(cur.it, hand)).catch(() => {});
+        const r = await waitPlay(cur.it, { light: cur.lvl, labels: cur.lvl === 2, hand });
+        plays++; cur.n++; last = cur; if (block) blockN++;
+        const clean = r.ok && !r.help && !r.errors && !r.skipped;
+        if (cur.lvl === 0 || r.skipped) record(cur.it, r);
+        if (clean) { if (cur.lvl > 0) cur.lvl--; else { cur.streak++; cur.ok++; } }
+        else { cur.bad++; cur.streak = 0; cur.lvl = Math.min(2, cur.lvl + 1); if (!block) force = cur; }
+        let fb = clean ? (cur.lvl === 0 && cur.streak ? `✓ ${(r.ms / 1000).toFixed(1)} s` : '✓ – jetzt mit weniger Licht') : r.skipped ? `Das war **${cur.it.notes.join(' – ')}** – gleich nochmal, mit Licht.` : 'Gleich nochmal – diesmal mit mehr Licht.';
+        if (block && cur.streak >= 2) { block = null; fb = `✓ **${cur.it.name}** sitzt fürs Erste!` + (active.length > 1 || queue.length ? ' Jetzt abwechseln.' : ''); }
+        if (resting.includes(cur) && !clean) { resting.splice(resting.indexOf(cur), 1); cur.state = 'aktiv'; active.push(cur); }
+        // Neuen Akkord dazunehmen, wenn alle im Spiel sitzen
+        if (!block && !force && queue.length && active.every(x => x.streak >= ZIEL)) {
+          if (active.length >= MAXSET) { const done = active.slice().sort((a, b) => b.streak - a.streak)[0]; active.splice(active.indexOf(done), 1); done.state = 'sitzt'; resting.push(done); }
+          const nx = introduce(); fb += ` · Neu dazu: **${nx.it.name}**${nx.it.inv ? ' (' + INVN[nx.it.inv] + ')' : ''}`;
+        } else if (!block && !queue.length && active.length > 1 && active.every(x => x.streak >= ZIEL + 1)) { // alles sitzt: weiter festigen
+          active.forEach(x => x.streak = ZIEL - 1);
+        }
+        set('.trmsg', fmt(fb)); const m = $q(A.el, '.trmsg'); if (m) m.className = 'trmsg ' + (clean ? 'ok' : 'info'); showSet(null);
+        await sleep(clean ? (fb.includes('Neu dazu') || fb.includes('sitzt') ? 1300 : 350) : 900, my);
+      }
+      endView();
+      host.innerHTML = `<div class="trs"><div class="trtop"><b>📚 Geschafft – ${plays} Akkorde gespielt</b></div><div class="trbody">
+        <div class="trset">${S.map(s => `<span class="trchip ${s.state === 'wartet' ? 'wartet' : s.bad > s.ok ? 'aktiv' : 'sitzt'}">${shortName(s.it)} <i>${s.n ? `${s.ok}/${s.n}` : '–'}</i></span>`).join('')}</div>
+        <p>${queue.length ? `Noch nicht dran gewesen: ${queue.map(s => esc(s.it.name)).join(', ')} – beim nächsten Mal.` : 'Alle gewählten Akkorde waren dran.'} Die Zahlen: sauber ohne Licht / gespielt. Morgen nochmal kurz wiederholen festigt am meisten.</p></div>
+        <div class="row trbtn"><button class="primary big" data-a="again">📚 Nochmal üben</button><button data-a="back">Zur Übersicht</button></div></div>`;
+      $q(host, '[data-a=again]').onclick = () => TR.ueben(host, given); $q(host, '[data-a=back]').onclick = () => TR.render(TR.host);
+    } catch (e) { if (!(e instanceof Stop) && !(e instanceof E.Abbruch)) console.error(e); }
+  };
+
   /* ---------- Übersicht ---------- */
   TR.render = (host) => {
     TR.host = host; TR.stop(); const d = D(), sel = d.sel;
@@ -272,7 +345,16 @@
     const open = TR.selOpen ? ' open' : '';
     host.innerHTML = `<h2>🎯 Akkord-Trainer</h2>
       <details class="trmore trintro"><summary>So funktioniert’s</summary><div class="mute">Akkorde und Umkehrungen auf allen 12 Grundtönen – auch solche, die du noch nie gespielt hast. Neue Akkorde spielst du erst mit Licht, dann aus dem Kopf. Was wackelt, kommt öfter dran. Ohne Klavier: Tasten unten antippen (Tippen = an/aus).</div></details>
-      <details class="card trsel"${open}><summary><b>Auswahl:</b> ${esc(selTxt)}</summary>
+            <div class="card trpick"><h3>📚 Gezielt üben</h3>
+        <div class="trrow"><span class="lab">Akkordart</span><div class="row">${TYPES.map(t => chip('pq', t.q, esc(t.name), sel.pq === t.q)).join('')}</div></div>
+        <div class="trrow"><span class="lab">Grundton</span><div class="row trroots">${rootsAll.map(r => { const k = r + '|' + sel.pq; return `<button class="chip${sel.pick.includes(k) ? ' on' : ''}" data-g="pr" data-v="${k}">${esc(item(r, sel.pq, 0).name)}</button>`; }).join('')}</div></div>
+        <div class="trrow"><span class="lab">Lagen</span><div class="row">${[0, 1, 2, 3].map(i => chip('pinv', i, INVN[i], sel.pinvs.includes(i))).join('')}</div></div>
+        <div class="trrow"><span class="lab">Dauer</span><div class="row">${Object.entries(DAUER).map(([k, x]) => chip('dauer', k, `${x.txt} <small>${x.min}</small>`, sel.dauer === k)).join('')}</div></div>
+        <div class="trpicked">${sel.pick.length ? sel.pick.map(k => { const [r, q] = k.split('|'); return `<button class="trtag" data-k="${k}">${esc(item(+r, q, 0).name)} ✕</button>`; }).join('') + '<button class="trtag clear" data-k="*">alle weg</button>' : '<span class="mute">Tippe Grundtöne an – z. B. C und D bei Dur. Akkordart wechseln, um weitere dazuzunehmen.</span>'}</div>
+        <button class="primary big trgo" data-m="ueben"${sel.pick.length ? '' : ' disabled'}>📚 Los${sel.pick.length ? ': ' + esc(sel.pick.map(k => { const [r, q] = k.split('|'); return item(+r, q, 0).name; }).join(', ')) + ' · ' + esc((DAUER[sel.dauer] || DAUER.mittel).txt) : ''}</button>
+        <details class="trmore"><summary>Wie wird geübt?</summary><div class="mute">Ein neuer Akkord wird erst mehrmals hintereinander gespielt – mit Licht, dann blinkt nur noch der unterste Ton, dann ohne Licht. Sitzt er, kommt der nächste dazu und ihr wechselt ab. Höchstens 3 sind gleichzeitig im Spiel; ein Fehler heißt: gleich nochmal, mit mehr Licht.</div></details>
+      </div>
+      <h3 class="trh3">🎲 Zufällig aus vielen Akkorden</h3><details class="card trsel"${open}><summary><b>Auswahl:</b> ${esc(selTxt)}</summary>
         <div class="trrow"><span class="lab">Akkordarten</span><div class="row">${TYPES.map(t => chip('q', t.q, esc(t.name), sel.qs.includes(t.q))).join('')}</div></div>
         <div class="trrow"><span class="lab">Umkehrungen</span><div class="row">${[0, 1, 2, 3].map(i => chip('inv', i, INVN[i] + (i === 3 ? ' <small>(nur 4-Klänge)</small>' : ''), sel.invs.includes(i))).join('')}</div></div>
         <div class="trrow"><span class="lab">Grundtöne</span><div class="row">${chip('roots', 'alle', 'alle 12', sel.roots === 'alle')}${chip('roots', 'weiss', 'nur weiße Tasten', sel.roots === 'weiss')}${chip('roots', 'schwarz', 'nur schwarze', sel.roots === 'schwarz')}</div></div>
@@ -296,11 +378,15 @@
     host.querySelectorAll('.chip').forEach(b => b.onclick = () => { const g = b.dataset.g, v = b.dataset.v; TR.selOpen = true;
       if (g === 'q') { const s = new Set(sel.qs); s.has(v) ? s.size > 1 && s.delete(v) : s.add(v); sel.qs = TYPES.map(t => t.q).filter(q => s.has(q)); }
       else if (g === 'inv') { const s = new Set(sel.invs); const n = +v; s.has(n) ? s.size > 1 && s.delete(n) : s.add(n); sel.invs = [0, 1, 2, 3].filter(i => s.has(i)); }
+      else if (g === 'pr') { const i = sel.pick.indexOf(v); i >= 0 ? sel.pick.splice(i, 1) : sel.pick.push(v); TR.selOpen = false; }
+      else if (g === 'pinv') { const s = new Set(sel.pinvs); const n = +v; s.has(n) ? s.size > 1 && s.delete(n) : s.add(n); sel.pinvs = [0, 1, 2, 3].filter(i => s.has(i)); TR.selOpen = false; }
+      else if (g === 'pq' || g === 'dauer') { sel[g] = v; TR.selOpen = false; }
       else sel[g] = v; GED.save(); TR.render(host); });
+    host.querySelectorAll('.trtag').forEach(b => b.onclick = () => { const k = b.dataset.k; sel.pick = k === '*' ? [] : sel.pick.filter(x => x !== k); GED.save(); TR.render(host); });
     $q(host, '#trNeu').onchange = e => { sel.neu = +e.target.value; GED.save(); TR.render(host); };
     $q(host, '#trLen').onchange = e => { sel.len = +e.target.value; GED.save(); TR.render(host); };
     const st = $q(host, '#trStage');
-    host.querySelectorAll('.trmode').forEach(b => b.onclick = () => { const m = b.dataset.m; if (m === 'sprint') TR.sprint(st); else if (m === 'leiter') TR.leiter(st); else TR.round(st, m); });
+    host.querySelectorAll('.trmode,.trgo').forEach(b => b.onclick = () => { const m = b.dataset.m; if (m === 'ueben') TR.ueben(st); else if (m === 'neu') { const nn = shuffle(pool().filter(it => !stat(it))).slice(0, Math.max(1, sel.neu || 2)); if (nn.length) TR.ueben(st, nn); else E.toast('Alle Akkorde deiner Auswahl kennst du schon!'); } else if (m === 'sprint') TR.sprint(st); else if (m === 'leiter') TR.leiter(st); else TR.round(st, m); });
     host.querySelectorAll('.trcell').forEach(b => b.onclick = () => { const r = +b.dataset.r, q = b.dataset.q;
       const its = sel.invs.filter(i => i < TH.Q[q].s.length).map(i => item(r, q, i)); const unseen = its.filter(it => !stat(it));
       if (unseen.length) TR.round(st, 'neu', unseen); else TR.leiter(st, r, q); });

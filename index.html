@@ -216,10 +216,15 @@ footer{position:sticky;bottom:0;z-index:15;background:#0a0f1c;border-top:1px sol
 .trinv{font-size:19px;margin:2px 0 8px}.trinfo{line-height:1.55}.trhelp{margin-top:8px;color:var(--info)}
 .trmsg{margin-top:10px;min-height:1.4em;font-weight:600}.trmsg.ok{color:var(--ok)}.trmsg.bad{color:var(--bad)}.trmsg.info{color:var(--info)}
 .trbtn{margin-top:10px}
+.trpick h3{margin:0 0 6px}.trpick .trrow{display:flex;gap:12px;align-items:flex-start;margin:6px 0}.trpick .lab{min-width:90px;color:var(--mute);padding-top:6px}
+.trroots .chip{min-width:52px}.trpicked{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.trtag{border-radius:999px;padding:4px 12px;background:#ffc65c26;border-color:var(--gold);color:var(--gold2);font-weight:700}.trtag.clear{background:none;color:var(--mute);border-color:var(--line);font-weight:400}
+.trgo{width:100%;margin:4px 0}.trh3{margin:18px 0 8px}
+.trset{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.trset:empty{display:none}.trchip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:14px;color:var(--mute)}.trchip i{font-style:normal;letter-spacing:1px;color:var(--gold)}.trchip.aktiv{color:var(--ink)}.trchip.sitzt{color:var(--ok);border-color:#5fd39a66}.trchip.sitzt i{color:var(--ok)}.trchip.cur{border-color:var(--gold);background:#ffc65c1c}
+@media (max-width:700px){.trpick .trrow{flex-direction:column;gap:4px}.trroots .chip{min-width:44px;padding:5px 8px}}
 .trmore summary{cursor:pointer;color:var(--info);font-weight:600;list-style:none;padding:4px 0}.trmore summary::before{content:'▸ ';}.trmore[open] summary::before{content:'▾ ';}.trmore summary::-webkit-details-marker{display:none}.trmore>div{margin-top:4px;line-height:1.55}
 .trsel>summary{cursor:pointer;list-style:none}.trsel>summary::-webkit-details-marker{display:none}.trsel>summary::after{content:' ✎ ändern';color:var(--info);font-size:14px}.trsel[open]>summary::after{content:' ▾'}
 .trintro{margin:-2px 0 10px}
-#v-trainer.trrun .trcount,#v-trainer.trrun .trintro,#v-trainer.trrun .trsel,#v-trainer.trrun .trmodes,#v-trainer.trrun > p.mute{display:none}
+#v-trainer.trrun .trpick,#v-trainer.trrun .trh3,#v-trainer.trrun .trcount,#v-trainer.trrun .trintro,#v-trainer.trrun .trsel,#v-trainer.trrun .trmodes,#v-trainer.trrun > p.mute{display:none}
 .trgrid{display:grid;gap:3px;align-items:center;overflow-x:auto}.trh{font-size:12px;color:var(--mute);text-align:center}.trh.l{text-align:right;padding-right:6px;white-space:nowrap}
 .trcell{padding:4px 2px;border-radius:7px;display:flex;flex-direction:column;align-items:center;min-width:40px}.trcell small{font-size:11px}.trcell i{font-style:normal;font-size:10px;letter-spacing:1px}
 .trcell em{font-style:normal}.trcell em.off{opacity:.25}
