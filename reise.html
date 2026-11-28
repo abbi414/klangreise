@@ -216,11 +216,14 @@ footer{position:sticky;bottom:0;z-index:15;background:#0a0f1c;border-top:1px sol
 .trinv{font-size:19px;margin:2px 0 8px}.trinfo{line-height:1.55}.trhelp{margin-top:8px;color:var(--info)}
 .trmsg{margin-top:10px;min-height:1.4em;font-weight:600}.trmsg.ok{color:var(--ok)}.trmsg.bad{color:var(--bad)}.trmsg.info{color:var(--info)}
 .trbtn{margin-top:10px}
-#v-trainer.trrun .trsel,#v-trainer.trrun .trmodes,#v-trainer.trrun > p.mute{display:none}
+.trmore summary{cursor:pointer;color:var(--info);font-weight:600;list-style:none;padding:4px 0}.trmore summary::before{content:'▸ ';}.trmore[open] summary::before{content:'▾ ';}.trmore summary::-webkit-details-marker{display:none}.trmore>div{margin-top:4px;line-height:1.55}
+.trsel>summary{cursor:pointer;list-style:none}.trsel>summary::-webkit-details-marker{display:none}.trsel>summary::after{content:' ✎ ändern';color:var(--info);font-size:14px}.trsel[open]>summary::after{content:' ▾'}
+.trintro{margin:-2px 0 10px}
+#v-trainer.trrun .trcount,#v-trainer.trrun .trintro,#v-trainer.trrun .trsel,#v-trainer.trrun .trmodes,#v-trainer.trrun > p.mute{display:none}
 .trgrid{display:grid;gap:3px;align-items:center;overflow-x:auto}.trh{font-size:12px;color:var(--mute);text-align:center}.trh.l{text-align:right;padding-right:6px;white-space:nowrap}
 .trcell{padding:4px 2px;border-radius:7px;display:flex;flex-direction:column;align-items:center;min-width:40px}.trcell small{font-size:11px}.trcell i{font-style:normal;font-size:10px;letter-spacing:1px}
 .trcell em{font-style:normal}.trcell em.off{opacity:.25}
-@media (max-width:700px){.trsel .trrow{flex-direction:column;gap:4px}.trname{font-size:36px}}
+@media (max-width:700px){.trsel .trrow{flex-direction:column;gap:4px}.trmodes{grid-template-columns:1fr 1fr;gap:8px}.trmode{padding:10px}.trmode b{font-size:15px}.trname{font-size:36px}}
 .kw.ok,.kbk.ok{background:var(--ok)!important}.kw.bad,.kbk.bad{background:var(--bad)!important}
 .kb::before{content:'';position:absolute;left:0;right:0;top:-4px;height:3px;background:#2a3555}
 /* ---------- Lektion: Navigation, Tour ---------- */
