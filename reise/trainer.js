@@ -1,0 +1,306 @@
+/* Klangreise – Akkord-Trainer
+ * Akkorde + Umkehrungen auf allen 12 Grundtönen üben – auch solche, die man noch nie gespielt hat.
+ * Unbekannte Akkorde werden erst erklärt (Bauplan, Töne, Umkehrung, Finger), mit Licht gespielt und dann aus dem Kopf.
+ * Jede Kombination (Grundton × Art × Umkehrung) hat ein eigenes Gedächtnis-Fach (box 0–5) in GED.D.trainer.
+ */
+(function (root) {
+  const mod = (a, n) => ((a % n) + n) % n, $q = (el, s) => el.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = t => (root.E && E.fmt) ? E.fmt(t) : esc(t);
+  const MIN = 6e4, DAY = 864e5, INT = [0, 10 * MIN, DAY, 3 * DAY, 7 * DAY, 21 * DAY];
+
+  // zusätzliche Akkordarten (nur hier gebraucht)
+  TH.Q.dim7 = TH.Q.dim7 || { s: [0, 3, 6, 9], st: [0, 2, 4, 6], suf: '°7', de: 'vermindert (Sept)' };
+  TH.Q.m7b5 = TH.Q.m7b5 || { s: [0, 3, 6, 10], st: [0, 2, 4, 6], suf: 'm7♭5', de: 'halbvermindert' };
+
+  const TYPES = [
+    { q: 'maj', name: 'Dur', bild: 'hell und fröhlich', bau: 'große Terz (4) + kleine Terz (3)' },
+    { q: 'min', name: 'Moll', bild: 'dunkler, traurig-schön', bau: 'kleine Terz (3) + große Terz (4)' },
+    { q: 'dim', name: 'vermindert', bild: 'eng und unheimlich', bau: 'kleine Terz (3) + kleine Terz (3)' },
+    { q: 'aug', name: 'übermäßig', bild: 'schwebend, wie im Traum', bau: 'große Terz (4) + große Terz (4)' },
+    { q: 'sus2', name: 'sus2', bild: 'offen und luftig – weder Dur noch Moll', bau: 'große Sekunde (2) + Quarte (5) – die Terz wird durch die Sekunde ersetzt' },
+    { q: 'sus4', name: 'sus4', bild: 'wartend – will sich zu Dur auflösen', bau: 'Quarte (5) + große Sekunde (2) – die Terz wird durch die Quarte ersetzt' },
+    { q: 'dom7', name: '7 (Sept)', bild: 'Spannung, will weiter', bau: 'Dur-Dreiklang + kleine Septime (10 Halbtöne über dem Grundton)' },
+    { q: 'maj7', name: 'maj7', bild: 'weich und jazzig', bau: 'Dur-Dreiklang + große Septime (11 Halbtöne – ein Halbton unter der Oktave)' },
+    { q: 'm7', name: 'm7', bild: 'sanft, melancholisch', bau: 'Moll-Dreiklang + kleine Septime (10)' },
+    { q: 'm7b5', name: 'm7♭5', bild: 'halbvermindert, suchend', bau: 'verminderter Dreiklang + kleine Septime (10)' },
+    { q: 'dim7', name: '°7', bild: 'sehr gespannt – Krimi-Akkord', bau: 'drei kleine Terzen übereinander (3 + 3 + 3)' },
+  ];
+  const TY = Object.fromEntries(TYPES.map(t => [t.q, t]));
+  const MINORISH = new Set(['min', 'dim', 'm7', 'm7b5', 'dim7']);
+  const RN_MAJ = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const RN_MIN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
+  const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  const ROLE = (s, q) => s === 0 ? 'Grundton' : s === 3 || s === 4 ? 'Terz' : s === 2 ? 'Sekunde' : s === 5 ? 'Quarte' : s === 6 ? 'verminderte Quinte' : s === 7 ? 'Quinte' : s === 8 ? 'übermäßige Quinte' : s === 9 ? (q === 'dim7' ? 'verminderte Septime' : 'Sexte') : 'Septime';
+  const IVN = { 1: 'kleine Sekunde', 2: 'große Sekunde', 3: 'kleine Terz', 4: 'große Terz', 5: 'Quarte', 6: 'Tritonus', 7: 'Quinte', 8: 'kleine Sexte', 9: 'große Sexte' };
+  const INVN = ['Grundstellung', '1. Umkehrung', '2. Umkehrung', '3. Umkehrung'];
+  const FING = { r3: [[1, 3, 5], [1, 2, 5], [1, 3, 5]], l3: [[5, 3, 1], [5, 3, 1], [5, 2, 1]],
+    r4: [[1, 2, 3, 5], [1, 2, 3, 5], [1, 2, 4, 5], [1, 2, 4, 5]], l4: [[5, 3, 2, 1], [5, 4, 2, 1], [5, 4, 2, 1], [5, 3, 2, 1]] };
+
+  /* ---------- Daten ---------- */
+  const DEF = { qs: ['maj', 'min'], invs: [0, 1, 2], roots: 'alle', hand: 'r', neu: 3, len: 10 };
+  const D = () => { const d = GED.D.trainer || (GED.D.trainer = {}); d.items = d.items || {}; d.best = d.best || {}; d.sel = Object.assign({}, DEF, d.sel || {}); return d; };
+  const dn = n => GED.D.settings.deNames ? TH.deName(n) : n;
+
+  /** Aufgabe: Grundton r, Art q, Umkehrung inv */
+  function item(r, q, inv) {
+    const rn = (MINORISH.has(q) ? RN_MIN : RN_MAJ)[mod(r, 12)], c = TH.chord(r, q, 0, false, rn), n = c.semis.length;
+    const order = [...Array(n).keys()].map(i => (i + inv) % n);
+    const bassS = c.semis[inv];
+    return { key: `${mod(r, 12)}|${q}|${inv}`, r: mod(r, 12), q, inv, c, n, name: dn(c.name), notes: order.map(i => dn(c.notes[i])), roles: order.map(i => ROLE(c.semis[i], q)),
+      bassPc: mod(r + bassS, 12), invTxt: inv ? `${INVN[inv]} – ${ROLE(bassS, q)} (${dn(c.notes[inv])}) unten` : 'Grundstellung – Grundton unten' };
+  }
+  /** Tasten für die Anzeige: unterster Ton im Bereich der Hand */
+  function voicing(it, hand) {
+    const v = it.c.semis.map(s => it.r + s); for (let i = 0; i < it.inv; i++) v.push(v.shift() + 12);
+    const lo = hand === 'l' ? 48 : 60, k = Math.floor((v[0] - lo) / 12); return v.map(x => x - 12 * k);
+  }
+  const fingers = (it, hand) => (FING[(hand === 'l' ? 'l' : 'r') + (it.n >= 4 ? 4 : 3)] || [])[it.inv] || [];
+  function check(ps, it) {
+    if (!ps.length) return null; const s = [...ps].sort((a, b) => a - b), pcs = new Set(s.map(p => mod(p, 12)));
+    const missing = it.c.pcs.filter(p => !pcs.has(p)), extra = [...pcs].filter(p => !it.c.pcs.includes(p));
+    return { ok: !missing.length && !extra.length && mod(s[0], 12) === it.bassPc, missing, extra, bassOk: mod(s[0], 12) === it.bassPc, bass: s[0], full: pcs.size >= it.c.pcs.length };
+  }
+  const stat = it => D().items[it.key];
+  const state = s => !s ? 'neu' : s.box >= 4 ? 'sicher' : s.box >= 2 ? 'gut' : 'lernen';
+  function record(it, r) {
+    const d = D(), s = d.items[it.key] || (d.items[it.key] = { seen: 0, ok: 0, bad: 0, box: 0, due: 0, ms: null, first: Date.now() });
+    const clean = r.ok && !r.help && !r.errors && !r.skipped;
+    s.seen++; s.last = Date.now();
+    if (clean) { s.ok++; s.box = Math.min(5, s.box + 1); s.ms = s.ms ? Math.round(s.ms * 0.6 + r.ms * 0.4) : Math.round(r.ms); }
+    else { s.bad++; s.box = Math.max(1, s.box - (s.box >= 3 ? 2 : 1)); }
+    s.due = Date.now() + INT[s.box]; GED.save(); return clean;
+  }
+  function pool(sel = D().sel) {
+    const roots = sel.roots === 'weiss' ? WHITE : sel.roots === 'schwarz' ? [1, 3, 6, 8, 10] : [...Array(12).keys()];
+    const out = []; sel.qs.forEach(q => roots.forEach(r => sel.invs.forEach(inv => { if (inv < TH.Q[q].s.length) out.push(item(r, q, inv)); }))); return out;
+  }
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  /** Runde zusammenstellen: fällige/schwache zuerst, dann eine Handvoll neue, Rest: lange nicht gespielt */
+  function pickRound(sel = D().sel) {
+    const P = pool(sel), now = Date.now(), N = sel.len || 10;
+    const seen = P.filter(stat), fresh = shuffle(P.filter(it => !stat(it)));
+    const due = seen.filter(it => stat(it).due <= now).sort((a, b) => stat(a).box - stat(b).box || stat(a).due - stat(b).due);
+    const rest = seen.filter(it => stat(it).due > now).sort((a, b) => stat(a).last - stat(b).last);
+    const nNew = Math.min(sel.neu, fresh.length);
+    let L = due.slice(0, N - nNew); L = L.concat(fresh.slice(0, Math.max(nNew, N - L.length - rest.length)).slice(0, N - L.length));
+    L = L.concat(rest.slice(0, N - L.length)); L = shuffle(L.slice(0, N));
+    for (let i = 1; i < L.length; i++) if (L[i].r === L[i - 1].r && L[i].q === L[i - 1].q) { const j = L.findIndex((x, k) => k > i && !(x.r === L[i - 1].r && x.q === L[i - 1].q)); if (j > 0) [L[i], L[j]] = [L[j], L[i]]; }
+    return L;
+  }
+
+  /* ---------- Spielen & Prüfen ---------- */
+  class Stop extends Error {}
+  const TR = { TYPES, item, voicing, check, pool, pickRound, record, D, Stop };
+  let A = null; // aktive Bühne {el, cancel, help, hear, skip}
+  let cur = null; const pianoHeld = new Set(), picked = new Set();
+  PIANO.listen('note', e => { if (e.src !== 'screen') { if (e.on) pianoHeld.add(e.p); else pianoHeld.delete(e.p); } if (cur) cur(e); });
+  const live = my => A && A.tok === my;
+  const sleep = (ms, my) => new Promise((res, rej) => setTimeout(() => live(my) ? res() : rej(new Stop()), ms));
+  const hearIt = (v, arp = true) => PIANO.play({ notes: v.map((p, i) => ({ p, t: arp ? i * 0.28 : 0, e: (arp ? v.length * 0.28 : 0) + 1.3, v: 70 })) }, { lights: false });
+
+  function noteHint(n) { // Hilfe für ungewohnte Namen: E♭, F♯, B♭♭ …
+    const bare = n.replace(/[♭♯𝄪]/g, ''); if (n === bare) return '';
+    const L = GED.D.settings.deNames ? { H: 'B' }[bare] || bare : bare;
+    if (/♭♭|𝄪/.test(n) || /^(E♯|B♯|H♯|C♭|F♭)$/.test(n)) return `${n} klingt wie ${dn(TH.pcName(mod(TH.parse(n.replace(/^H/, 'B')).pc, 12)))}`;
+    return `${n} = schwarze Taste ${/♭/.test(n) ? 'links' : 'rechts'} neben ${dn(L)}`;
+  }
+
+  /** Auf den Akkord warten. o: {light: 0 = nichts, 1 = Basston, 2 = alle; hand; above/below: Basston höher/tiefer als …} */
+  function waitPlay(it, o = {}) {
+    const my = A.tok, hand = o.hand || D().sel.hand, v = voicing(it, hand);
+    return new Promise((res, rej) => {
+      let help = 0, errors = 0, bad = false, done = false; const t0 = performance.now();
+      picked.clear(); KB.clearMarks();
+      const fg = fingers(it, hand);
+      const paint = () => { const lv = Math.max(o.light || 0, help >= 3 ? 2 : help >= 2 ? 1 : 0);
+        const L = {}; if (lv >= 2) v.forEach(p => L[p] = 'on'); else if (lv === 1) L[v[0]] = 'blink'; PIANO.setLights(L);
+        const lab = {}; if (lv >= 2 || o.labels) v.forEach((p, i) => lab[p] = it.notes[i] + (fg[i] ? ' ' + fg[i] : '')); else if (lv === 1) lab[v[0]] = it.notes[0]; KB.setLabels(lab); };
+      const msg = (t, cls = '') => { const m = $q(A.el, '.trmsg'); if (m) { m.className = 'trmsg ' + cls; m.innerHTML = fmt(t); } };
+      const helpTxt = () => { const h = $q(A.el, '.trhelp'); if (!h) return;
+        if (help >= 1) h.innerHTML = fmt(`Töne von unten nach oben: **${it.notes.join(' – ')}**` + (help >= 2 ? ' · der unterste Ton blinkt' : '') + (help >= 3 ? ' · jetzt leuchten alle' : '') + (it.notes.map(noteHint).filter(Boolean).length ? `<br><small>${it.notes.map(noteHint).filter(Boolean).join(' · ')}</small>` : '')); else h.innerHTML = ''; };
+      paint(); helpTxt();
+      const fin = r => { if (done) return; done = true; cur = null; A.help = A.hear = A.skip = null; KB.setLabels({}); res(Object.assign({ ms: performance.now() - t0, errors, help, voicing: v }, r)); };
+      A.cancel = () => { if (done) return; done = true; cur = null; PIANO.clearLights(); KB.setLabels({}); KB.clearMarks(); rej(new Stop()); };
+      A.help = () => { help = Math.min(3, help + 1); paint(); helpTxt(); };
+      A.hear = () => { help = Math.max(help, 1); helpTxt(); hearIt(v).then(() => !done && paint()); };
+      A.skip = () => { PIANO.flash(v, 2); fin({ ok: false, skipped: true }); };
+      cur = e => {
+        if (done) return;
+        if (e.src === 'screen') { if (!e.on) return; if (picked.has(e.p)) { picked.delete(e.p); KB.mark(e.p, null); } else { picked.add(e.p); KB.mark(e.p, 'sel'); } }
+        else if (!e.on) { if (!pianoHeld.size) { bad = false; KB.clearMarks(); } return; }
+        const all = [...new Set([...pianoHeld, ...picked])], ch = check(all, it); if (!ch) return;
+        if (ch.ok) {
+          if (o.above != null && ch.bass <= o.above) { if (!bad) { bad = true; msg(`Richtiger Akkord – aber **höher** als eben, bitte (die Leiter geht hinauf).`, 'info'); } return; }
+          if (o.below != null && ch.bass >= o.below) { if (!bad) { bad = true; msg(`Richtiger Akkord – aber **tiefer** als eben, bitte (die Leiter geht hinunter).`, 'info'); } return; }
+          all.forEach(p => KB.mark(p, 'ok')); PIANO.clearLights(); setTimeout(() => KB.clearMarks(), 600); picked.clear(); fin({ ok: true, played: all }); return; }
+        const wrong = ch.extra.length ? all.filter(p => ch.extra.includes(mod(p, 12))) : [];
+        wrong.forEach(p => KB.mark(p, 'bad'));
+        if (!ch.full && !ch.extra.length) return; // noch nicht fertig gegriffen
+        if (bad) return; bad = true; errors++;
+        if (ch.extra.length) msg(`Nicht im Akkord: **${[...new Set(wrong.map(p => dn(TH.pcName(p))))].join(', ')}**` + (help ? ` – gesucht sind ${it.notes.join(' · ')}` : ' – tipp auf 💡, wenn du Hilfe brauchst.'), 'bad');
+        else if (!ch.bassOk) msg(`Die Töne stimmen – aber unten liegt **${dn(TH.pcName(ch.bass))}**. Für die ${it.invTxt.split(' – ')[0]} muss **${it.notes[0]}** der unterste Ton sein.`, 'bad');
+        if (picked.size && !ch.ok) setTimeout(() => { if (!done) { picked.clear(); KB.clearMarks(); bad = false; } }, 1400);
+      };
+    });
+  }
+
+  /* ---------- Bühne ---------- */
+  function stage(host, title) {
+    TR.stop(); const tok = Math.random();
+    host.innerHTML = `<div class="trs"><div class="trtop"><b>${esc(title)}</b><span class="trprog"></span><button data-a="end">⏹ Beenden</button></div>
+      <div class="trbody"><div class="trname"></div><div class="trinv"></div><div class="trinfo"></div><div class="trhelp"></div><div class="trmsg"></div></div>
+      <div class="row trbtn"><button data-a="help">💡 Hilfe</button><button data-a="hear">▶ Anhören</button><button data-a="skip">Überspringen</button><button class="primary" data-a="go" style="display:none">Weiter →</button></div></div>`;
+    A = { tok, el: host.firstChild }; if (TR.host) TR.host.classList.add('trrun'); scrollTo({ top: 0 });
+    const b = a => $q(A.el, `[data-a=${a}]`);
+    b('end').onclick = () => TR.stop(true); b('help').onclick = () => A.help && A.help(); b('hear').onclick = () => A.hear && A.hear(); b('skip').onclick = () => A.skip && A.skip();
+    return tok;
+  }
+  const set = (sel, html) => { const e = A && $q(A.el, sel); if (e) e.innerHTML = html; };
+  const showTask = (it, extra = '') => { set('.trname', esc(it.name) + `<small> ${esc(TY[it.q].name)}</small>`); set('.trinv', esc(it.invTxt)); set('.trinfo', extra); set('.trhelp', ''); set('.trmsg', ''); };
+  const btns = on => A && ['help', 'hear', 'skip'].forEach(a => { const e = $q(A.el, `[data-a=${a}]`); if (e) e.style.display = on ? '' : 'none'; });
+  /** auf „Weiter“ (Knopf, Fußschalter-Weiter oder ein beliebiger Ton) warten */
+  function waitGo(label = 'Weiter →', my) {
+    return new Promise((res, rej) => { const g = $q(A.el, '[data-a=go]'); g.textContent = label; g.style.display = ''; btns(false);
+      const ok = () => { if (cur === h) cur = null; g.style.display = 'none'; btns(true); live(my) ? res() : rej(new Stop()); };
+      const h = e => { if (e.on && e.src !== 'screen') ok(); }; g.onclick = ok; cur = h;
+      A.cancel = () => { cur = null; rej(new Stop()); }; });
+  }
+  TR.stop = (show) => { if (TR.host) TR.host.classList.remove('trrun'); if (A) { const a = A; A = null; a.cancel && a.cancel(); } cur = null; PIANO.clearLights(); KB.setLabels({}); KB.clearMarks(); if (show && TR.host) TR.render(TR.host); };
+
+  const endView = () => { TR.stop(); if (TR.host) TR.host.classList.add('trrun'); scrollTo({ top: 0 }); };
+
+  /** Einführung für einen (noch) unbekannten Akkord: erklären → anhören → mit Licht → aus dem Kopf */
+  async function learn(it, my, hand) {
+    const t = TY[it.q], ivs = []; const v = voicing(it, hand);
+    for (let i = 1; i < v.length; i++) ivs.push(v[i] - v[i - 1]);
+    const rootPos = item(it.r, it.q, 0);
+    let txt = `🌱 **Neu für dich!** **${it.name}** ist ein ${t.name}-Akkord auf ${it.c.rn ? dn(it.c.rn) : ''}: ${t.bild}.<br>Bauplan vom Grundton aus: ${t.bau}. In Grundstellung: **${rootPos.notes.join(' – ')}**.`;
+    if (it.inv) txt += `<br>**${INVN[it.inv]}**: Nimm die Grundstellung und leg ${it.inv === 1 ? 'den untersten Ton' : `die untersten ${it.inv} Töne`} (${rootPos.notes.slice(0, it.inv).join(', ')}) eine Oktave höher. Jetzt liegt die **${it.roles[0]} ${it.notes[0]}** unten.`;
+    txt += `<br>Von unten nach oben: **${it.notes.join(' – ')}**, Abstände ${ivs.map(x => `${x} (${IVN[x] || x + ' Halbtöne'})`).join(' + ')}.`;
+    const fg = fingers(it, hand); if (fg.length) txt += ` Finger ${hand === 'l' ? 'links' : 'rechts'}: **${fg.join(' – ')}**.`;
+    const hints = it.notes.map(noteHint).filter(Boolean); if (hints.length) txt += `<br><small>${hints.join(' · ')}</small>`;
+    showTask(it, fmt(txt));
+    PIANO.setLights(Object.fromEntries(v.map(p => [p, 'on']))); KB.setLabels(Object.fromEntries(v.map((p, i) => [p, it.notes[i] + (fg[i] ? ' ' + fg[i] : '')])));
+    const k = v.length * 0.28 + 0.3; // vorspielen (gebrochen, dann zusammen) – du darfst sofort mitspielen
+    PIANO.play({ notes: v.map((p, i) => ({ p, t: i * 0.28, e: k - 0.05, v: 70 })).concat(v.map(p => ({ p, t: k, e: k + 1.4, v: 70 }))) }, { lights: false }).catch(() => {});
+    set('.trmsg', fmt('① Spiel ihn jetzt **mit Licht** (die Zahlen auf den Tasten sind die Finger).'));
+    await waitPlay(it, { light: 2, labels: true, hand });
+    set('.trmsg', fmt('✓ Genau so! ② Jetzt **ohne Licht** – lass kurz los und greif ihn aus dem Kopf.'));
+    await sleep(900, my);
+    set('.trinfo', fmt(`Merksatz: **${it.name}** = ${it.notes.join(' – ')} (${it.invTxt}).`));
+    const r2 = await waitPlay(it, { light: 0, hand });
+    const d = D(), s = d.items[it.key] || (d.items[it.key] = { seen: 0, ok: 0, bad: 0, box: 0, due: 0, ms: null, first: Date.now() });
+    s.seen++; s.last = Date.now(); s.box = 1; s.due = Date.now() + INT[1]; if (r2.ok && !r2.help) s.ok++; else s.bad++; GED.save();
+    return r2;
+  }
+
+  /** Gemischte Runde / Neue entdecken */
+  TR.round = async (host, mode = 'mix', only) => {
+    const sel = D().sel, hand = sel.hand;
+    let L = only ? only : mode === 'neu' ? shuffle(pool().filter(it => !stat(it))).slice(0, Math.max(1, Math.min(5, sel.neu || 3))) : pickRound();
+    if (!L.length) { E.toast(mode === 'neu' ? 'Alle Akkorde deiner Auswahl hast du schon kennengelernt – nimm mehr Arten oder Umkehrungen dazu!' : 'Wähl erst Akkordarten und Umkehrungen aus.'); return; }
+    const my = stage(host, mode === 'neu' ? '🌱 Neue Akkorde entdecken' : '🎯 Gemischte Runde'); const res = [];
+    try {
+      for (let i = 0; i < L.length; i++) { const it = L[i]; set('.trprog', `${i + 1} / ${L.length}`);
+        if (!stat(it)) { const r = await learn(it, my, hand); res.push({ it, ok: r.ok && !r.help && !r.errors, neu: true }); set('.trmsg', fmt(r.ok && !r.help && !r.errors ? '✓ Aus dem Kopf – stark! Den merke ich mir für die Wiederholung.' : '✓ Geschafft. Der kommt bald nochmal dran.')); await waitGo(i + 1 < L.length ? 'Nächster Akkord →' : 'Auswertung →', my); continue; }
+        showTask(it); set('.trinfo', fmt(stat(it).box <= 1 ? '<small>Den hast du erst kürzlich gelernt.</small>' : ''));
+        const r = await waitPlay(it, { hand }); const clean = record(it, r); res.push({ it, ok: clean, ms: r.ms });
+        set('.trmsg', fmt(r.skipped ? `Übersprungen – das war **${it.notes.join(' – ')}**. Kommt bald wieder.` : clean ? `✓ ${(r.ms / 1000).toFixed(1)} s` + (r.ms < 2500 ? ' – blitzschnell!' : '') : `✓ Richtig${r.help ? ' (mit Hilfe)' : ''} – den üben wir bald nochmal.`, r.skipped ? 'info' : 'ok'));
+        await sleep(r.skipped ? 1800 : clean ? 700 : 1300, my);
+      }
+      summary(host, res, mode);
+    } catch (e) { if (!(e instanceof Stop) && !(e instanceof E.Abbruch)) console.error(e); }
+  };
+  function summary(host, res, mode) {
+    endView(); const ok = res.filter(r => r.ok).length, neu = res.filter(r => r.neu).length, weak = res.filter(r => !r.ok).map(r => r.it);
+    host.innerHTML = `<div class="trs"><div class="trtop"><b>Auswertung</b></div><div class="trbody"><div class="trname">${ok} / ${res.length}<small> sauber aus dem Kopf</small></div>
+      <p>${neu ? `🌱 ${neu} neue${neu === 1 ? 'r' : ''} Akkord${neu === 1 ? '' : 'e'} kennengelernt. ` : ''}${weak.length ? 'Noch wackelig: ' + weak.map(it => `<b>${esc(it.name)}</b> <small>(${esc(INVN[it.inv])})</small>`).join(', ') + ' – die kommen in der nächsten Runde zuerst.' : 'Alles sicher – super!'}</p></div>
+      <div class="row trbtn"><button class="primary big" data-a="again">🎯 Nächste Runde</button>${weak.length ? '<button data-a="weak">🔁 Nur die wackeligen</button>' : ''}<button data-a="back">Zur Übersicht</button></div></div>`;
+    $q(host, '[data-a=again]').onclick = () => TR.round(host, mode);
+    const w = $q(host, '[data-a=weak]'); if (w) w.onclick = () => TR.round(host, 'mix', weak);
+    $q(host, '[data-a=back]').onclick = () => TR.render(TR.host);
+  }
+
+  /** 60-Sekunden-Sprint: so viele wie möglich, ohne Licht */
+  TR.sprint = async (host) => {
+    const P = pool(); if (!P.length) return; const seen = P.filter(stat); const src = seen.length >= 4 ? seen : P;
+    const my = stage(host, '⚡ 60-Sekunden-Sprint'); const key = D().sel.qs.join('+') + '/' + D().sel.invs.join('') + '/' + D().sel.roots; let n = 0, last = null;
+    try {
+      showTask({ name: 'Bereit?', q: 'maj', invTxt: 'Ohne Licht, so viele Akkorde wie möglich in 60 Sekunden. Hilfe kostet nichts, zählt aber nicht.' });
+      set('.trname', 'Bereit?'); await waitGo('▶ Los!', my);
+      const end = Date.now() + 60000; const tick = setInterval(() => { if (!live(my)) return clearInterval(tick); const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); set('.trprog', `⏱ ${s} s · ✓ ${n}`); if (s <= 0) { clearInterval(tick); A.cancel && A.cancel(); } }, 250);
+      while (Date.now() < end) { let it; do it = src[Math.floor(Math.random() * src.length)]; while (src.length > 1 && last && it.key === last.key); last = it;
+        showTask(it); let r; try { r = await waitPlay(it, {}); } catch (e) { if (live(my) && Date.now() >= end) break; throw e; }
+        if (stat(it)) record(it, r); if (r.ok && !r.help && !r.errors) n++; }
+      const best = D().best[key] || 0; if (n > best) { D().best[key] = n; GED.save(); }
+      endView(); host.innerHTML = `<div class="trs"><div class="trtop"><b>⚡ Sprint vorbei</b></div><div class="trbody"><div class="trname">${n}<small> Akkorde in 60 s</small></div><p>${n > best ? '🏆 Neuer Rekord!' : `Rekord: ${best}`}</p></div>
+        <div class="row trbtn"><button class="primary big" data-a="again">⚡ Nochmal</button><button data-a="back">Zur Übersicht</button></div></div>`;
+      $q(host, '[data-a=again]').onclick = () => TR.sprint(host); $q(host, '[data-a=back]').onclick = () => TR.render(TR.host);
+    } catch (e) { if (!(e instanceof Stop)) console.error(e); }
+  };
+
+  /** Umkehrungs-Leiter: ein Akkord, alle Umkehrungen hinauf und wieder hinunter */
+  TR.leiter = async (host, r, q) => {
+    const sel = D().sel; if (r == null) { const P = pool().filter(it => it.inv === 0); if (!P.length) return; const w = P.sort((a, b) => ((stat(a) || {}).box ?? -1) - ((stat(b) || {}).box ?? -1)); const pickI = w.slice(0, Math.min(6, w.length)); const x = pickI[Math.floor(Math.random() * pickI.length)]; r = x.r; q = x.q; }
+    const n = TH.Q[q].s.length, up = [...Array(n).keys(), 0], steps = up.map((inv, i) => ({ inv, dir: i ? 1 : 0 })).concat(up.slice(0, -1).reverse().map(inv => ({ inv, dir: -1 })));
+    const my = stage(host, '🔁 Umkehrungs-Leiter'); let prev = null;
+    try {
+      const it0 = item(r, q, 0); showTask(it0, fmt(`Spiel **${it0.name}** in allen Lagen: Grundstellung → 1. Umkehrung → 2. Umkehrung${n > 3 ? ' → 3. Umkehrung' : ''} → Grundstellung eine Oktave höher – und wieder zurück. Bei jeder Umkehrung wandert der unterste Ton nach oben.`));
+      await waitGo('▶ Los', my);
+      for (let i = 0; i < steps.length; i++) { const st = steps[i], it = item(r, q, st.inv); set('.trprog', `${i + 1} / ${steps.length}`);
+        showTask(it, fmt(st.dir > 0 ? '⬆ eine Lage höher' : st.dir < 0 ? '⬇ eine Lage tiefer' : 'Start: ganz normal, Grundton unten'));
+        const known = stat(it);
+        const res = await waitPlay(it, { light: known ? 0 : 1, above: st.dir > 0 ? prev : null, below: st.dir < 0 ? prev : null, hand: sel.hand });
+        if (sel.invs.includes(st.inv) && i < n) record(it, res);
+        prev = res.played ? Math.min(...res.played) : null; set('.trmsg', fmt('✓'), 'ok'); await sleep(350, my); }
+      endView(); host.innerHTML = `<div class="trs"><div class="trtop"><b>🔁 Leiter geschafft</b></div><div class="trbody"><div class="trname">${esc(it0.name)}<small> in allen Lagen</small></div><p>Merke: Die Töne bleiben gleich – nur die Reihenfolge von unten nach oben ändert sich.</p></div>
+        <div class="row trbtn"><button class="primary big" data-a="again">🔁 Anderer Akkord</button><button data-a="same">Nochmal ${esc(it0.name)}</button><button data-a="back">Zur Übersicht</button></div></div>`;
+      $q(host, '[data-a=again]').onclick = () => TR.leiter(host); $q(host, '[data-a=same]').onclick = () => TR.leiter(host, r, q); $q(host, '[data-a=back]').onclick = () => TR.render(TR.host);
+    } catch (e) { if (!(e instanceof Stop)) console.error(e); }
+  };
+
+  /* ---------- Übersicht ---------- */
+  TR.render = (host) => {
+    TR.host = host; TR.stop(); const d = D(), sel = d.sel;
+    const P = pool(), cnt = { neu: 0, lernen: 0, gut: 0, sicher: 0 }; P.forEach(it => cnt[state(stat(it))]++);
+    const due = P.filter(it => stat(it) && stat(it).due <= Date.now()).length;
+    const chip = (grp, val, label, on) => `<button class="chip${on ? ' on' : ''}" data-g="${grp}" data-v="${val}">${label}</button>`;
+    const rootsAll = [...Array(12).keys()];
+    host.innerHTML = `<h2>🎯 Akkord-Trainer</h2>
+      <p class="mute">Akkorde und Umkehrungen auf <b>allen 12 Grundtönen</b> – auch die, die du noch nie gespielt hast. Neue Akkorde erkläre ich dir zuerst (Bauplan, Töne, Finger) und du spielst sie mit Licht, danach aus dem Kopf. Was wackelt, kommt öfter dran. Ohne Klavier: Tasten unten antippen (Tippen = an/aus).</p>
+      <div class="card trsel">
+        <div class="trrow"><span class="lab">Akkordarten</span><div class="row">${TYPES.map(t => chip('q', t.q, esc(t.name), sel.qs.includes(t.q))).join('')}</div></div>
+        <div class="trrow"><span class="lab">Umkehrungen</span><div class="row">${[0, 1, 2, 3].map(i => chip('inv', i, INVN[i] + (i === 3 ? ' <small>(nur 4-Klänge)</small>' : ''), sel.invs.includes(i))).join('')}</div></div>
+        <div class="trrow"><span class="lab">Grundtöne</span><div class="row">${chip('roots', 'alle', 'alle 12', sel.roots === 'alle')}${chip('roots', 'weiss', 'nur weiße Tasten', sel.roots === 'weiss')}${chip('roots', 'schwarz', 'nur schwarze', sel.roots === 'schwarz')}</div></div>
+        <div class="trrow"><span class="lab">Hand</span><div class="row">${chip('hand', 'r', '✋ rechts', sel.hand === 'r')}${chip('hand', 'l', '🤚 links', sel.hand === 'l')}
+          <label class="row" style="gap:6px;margin-left:10px">Neue pro Runde <select id="trNeu">${[0, 1, 2, 3, 4, 5].map(n => `<option${n === sel.neu ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="row" style="gap:6px">Rundenlänge <select id="trLen">${[5, 10, 15, 20].map(n => `<option${n === sel.len ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div></div>
+        <div class="trcount">${P.length} Akkorde in deiner Auswahl: <span class="st-neu">${cnt.neu} noch nie gespielt</span> · <span class="st-lernen">${cnt.lernen} am Lernen</span> · <span class="st-gut">${cnt.gut} gut</span> · <span class="st-sicher">${cnt.sicher} sicher</span>${due ? ` · <b>${due} fällig</b>` : ''}</div>
+      </div>
+      <div class="trmodes">
+        <button class="trmode" data-m="neu"><b>🌱 Neue entdecken</b><span>${Math.min(cnt.neu, sel.neu || 3) || 'keine'} unbekannte Akkorde Schritt für Schritt kennenlernen</span></button>
+        <button class="trmode" data-m="mix"><b>🎯 Gemischte Runde</b><span>${sel.len} Aufgaben: Fälliges und Wackeliges zuerst, dazu ${sel.neu} neue</span></button>
+        <button class="trmode" data-m="leiter"><b>🔁 Umkehrungs-Leiter</b><span>Ein Akkord in allen Lagen hinauf und hinunter</span></button>
+        <button class="trmode" data-m="sprint"><b>⚡ 60-Sekunden-Sprint</b><span>Ohne Licht, so viele wie möglich${d.best[sel.qs.join('+') + '/' + sel.invs.join('') + '/' + sel.roots] ? ' · Rekord ' + d.best[sel.qs.join('+') + '/' + sel.invs.join('') + '/' + sel.roots] : ''}</span></button>
+      </div>
+      <div id="trStage"></div>
+      <div class="card"><h3 style="margin-top:0">Dein Überblick</h3><p class="mute" style="margin-top:0">Jedes Feld = ein Akkord, die Punkte = seine Umkehrungen. <span class="st-neu">● nie gespielt</span> <span class="st-lernen">● am Lernen</span> <span class="st-gut">● gut</span> <span class="st-sicher">● sicher</span>. Feld antippen = diesen Akkord lernen bzw. als Leiter üben.</p>
+        <div class="trgrid" style="grid-template-columns:auto repeat(12,1fr)"><span></span>${rootsAll.map(r => `<span class="trh">${esc(dn(RN_MAJ[r]))}</span>`).join('')}
+        ${sel.qs.map(q => `<span class="trh l">${esc(TY[q].name)}</span>` + rootsAll.map(r => { const it0 = item(r, q, 0); const n = TH.Q[q].s.length;
+          return `<button class="trcell" data-r="${r}" data-q="${q}" title="${esc(it0.name)}"><small>${esc(it0.name)}</small><i>${[...Array(n).keys()].map(inv => `<em class="st-${state(stat(item(r, q, inv)))}${sel.invs.includes(inv) ? '' : ' off'}">●</em>`).join('')}</i></button>`; }).join('')).join('')}</div></div>`;
+    host.querySelectorAll('.chip').forEach(b => b.onclick = () => { const g = b.dataset.g, v = b.dataset.v;
+      if (g === 'q') { const s = new Set(sel.qs); s.has(v) ? s.size > 1 && s.delete(v) : s.add(v); sel.qs = TYPES.map(t => t.q).filter(q => s.has(q)); }
+      else if (g === 'inv') { const s = new Set(sel.invs); const n = +v; s.has(n) ? s.size > 1 && s.delete(n) : s.add(n); sel.invs = [0, 1, 2, 3].filter(i => s.has(i)); }
+      else sel[g] = v; GED.save(); TR.render(host); });
+    $q(host, '#trNeu').onchange = e => { sel.neu = +e.target.value; GED.save(); TR.render(host); };
+    $q(host, '#trLen').onchange = e => { sel.len = +e.target.value; GED.save(); TR.render(host); };
+    const st = $q(host, '#trStage');
+    host.querySelectorAll('.trmode').forEach(b => b.onclick = () => { const m = b.dataset.m; if (m === 'sprint') TR.sprint(st); else if (m === 'leiter') TR.leiter(st); else TR.round(st, m); });
+    host.querySelectorAll('.trcell').forEach(b => b.onclick = () => { const r = +b.dataset.r, q = b.dataset.q;
+      const its = sel.invs.filter(i => i < TH.Q[q].s.length).map(i => item(r, q, i)); const unseen = its.filter(it => !stat(it));
+      if (unseen.length) TR.round(st, 'neu', unseen); else TR.leiter(st, r, q); });
+  };
+
+  root.TR = TR;
+})(window);
