@@ -1,5 +1,5 @@
-/* Klangreise – offline: App-Dateien im Cache, Google-Fonts beim ersten Laden mitnehmen. Version 49c776d682 */
-const C = 'klangreise-49c776d682', ASSETS = ["./", "index.html", "reise.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "epen/api.js", "reise/ansicht.js", "reise/baukasten.js", "reise/engine.js", "reise/gedaechtnis.js", "reise/glossar.js", "reise/lektionen.js", "reise/piano.js", "reise/spiele.js", "reise/stile.js", "reise/stuecke.js", "reise/technik.js", "reise/theorie.js", "reise/trainer.js"];
+/* Klangreise – offline: App-Dateien im Cache, Google-Fonts beim ersten Laden mitnehmen. Version 91b0b1550a */
+const C = 'klangreise-91b0b1550a', ASSETS = ["./", "index.html", "reise.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "epen/api.js", "reise/ansicht.js", "reise/baukasten.js", "reise/engine.js", "reise/gedaechtnis.js", "reise/glossar.js", "reise/lektionen.js", "reise/piano.js", "reise/spiele.js", "reise/stile.js", "reise/stuecke.js", "reise/technik.js", "reise/theorie.js", "reise/trainer.js"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

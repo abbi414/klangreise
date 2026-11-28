@@ -157,6 +157,15 @@ svg.noten .clef{font-size:46px;fill:#222}svg.noten .clefb{font-size:30px;fill:#2
 /* ---------- Klaviatur ---------- */
 footer{position:sticky;bottom:0;z-index:15;background:#0a0f1c;border-top:1px solid var(--line);padding:6px 10px 8px}
 
+/* ---------- Handy quer (wenig Höhe) ---------- */
+@media (max-height:520px){
+  header{position:static;padding:4px 10px;gap:4px 10px}header h1{font-size:20px}
+  #nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#nav::-webkit-scrollbar{display:none}#nav button{white-space:nowrap;flex:none;padding:4px 9px}
+  .pages{display:none}.pill{font-size:11px;padding:2px 8px}
+  .kbinfo .hints,#kbnote{display:none}.kbinfo{margin-bottom:2px}
+  footer{padding:3px 8px 4px}.kb,#kbwrap .kb{height:78px}
+  main{padding:10px 14px 18px}.wrap{min-height:0}
+}
 /* ---------- Handy / schmale Bildschirme ---------- */
 .kbnav{display:none;gap:4px}.kbnav button{padding:1px 10px;font-size:13px}
 #kbwrap{position:relative}
